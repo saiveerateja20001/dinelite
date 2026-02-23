@@ -1,0 +1,332 @@
+name: Release & Deploy
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Environment to deploy to'
+        required: true
+        default: 'staging'
+        type: choice
+        options:
+          - staging
+          - production
+
+env:
+  REGISTRY: docker.io
+  REGISTRY_USERNAME: ${{ secrets.DOCKER_REGISTRY_USERNAME }}
+  REGISTRY_PASSWORD: ${{ secrets.DOCKER_REGISTRY_PASSWORD }}
+
+jobs:
+  # Job 1: Build and Push Docker Images
+  build-and-push:
+    name: Build & Push Images
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        service: [menu-service, order-service, gateway]
+        include:
+          - service: menu-service
+            context: ./backend/menu-service
+            image_name: menu-service
+          - service: order-service
+            context: ./backend/order-service
+            image_name: order-service
+          - service: gateway
+            context: ./gateway
+            image_name: gateway
+    outputs:
+      menu-service-tag: ${{ steps.meta-menu.outputs.tags }}
+      order-service-tag: ${{ steps.meta-order.outputs.tags }}
+      gateway-tag: ${{ steps.meta-gateway.outputs.tags }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v2
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v2
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ env.REGISTRY_USERNAME }}
+          password: ${{ env.REGISTRY_PASSWORD }}
+
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v4
+        with:
+          images: ${{ env.REGISTRY }}/classybites/${{ matrix.image_name }}
+          tags: |
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,prefix={{branch}}-
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Extract metadata for menu-service
+        if: matrix.service == 'menu-service'
+        id: meta-menu
+        uses: docker/metadata-action@v4
+        with:
+          images: ${{ env.REGISTRY }}/classybites/menu-service
+          tags: |
+            type=semver,pattern={{version}}
+            type=sha,prefix=sha-
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Extract metadata for order-service
+        if: matrix.service == 'order-service'
+        id: meta-order
+        uses: docker/metadata-action@v4
+        with:
+          images: ${{ env.REGISTRY }}/classybites/order-service
+          tags: |
+            type=semver,pattern={{version}}
+            type=sha,prefix=sha-
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Extract metadata for gateway
+        if: matrix.service == 'gateway'
+        id: meta-gateway
+        uses: docker/metadata-action@v4
+        with:
+          images: ${{ env.REGISTRY }}/classybites/gateway
+          tags: |
+            type=semver,pattern={{version}}
+            type=sha,prefix=sha-
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v4
+        with:
+          context: ${{ matrix.context }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Generate SBOM (Software Bill of Materials)
+        uses: anchore/sbom-action@v0
+        with:
+          image: ${{ env.REGISTRY }}/classybites/${{ matrix.image_name }}:latest
+          format: spdx-json
+          output-file: sbom-${{ matrix.image_name }}.spdx.json
+
+      - name: Upload SBOM
+        uses: actions/upload-artifact@v3
+        with:
+          name: sbom-reports
+          path: sbom-${{ matrix.image_name }}.spdx.json
+
+  # Job 2: Update Helm Chart with New Image Tags
+  update-helm:
+    name: Update Helm Chart
+    runs-on: ubuntu-latest
+    needs: build-and-push
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Git
+        run: |
+          git config user.name "GitHub Actions"
+          git config user.email "actions@github.com"
+
+      - name: Update Helm values
+        env:
+          MENU_TAG: ${{ needs.build-and-push.outputs.menu-service-tag }}
+          ORDER_TAG: ${{ needs.build-and-push.outputs.order-service-tag }}
+          GATEWAY_TAG: ${{ needs.build-and-push.outputs.gateway-tag }}
+        run: |
+          # Extract image tags from full image reference
+          MENU_SHORT_TAG=$(echo "$MENU_TAG" | rev | cut -d: -f1 | rev)
+          ORDER_SHORT_TAG=$(echo "$ORDER_TAG" | rev | cut -d: -f1 | rev)
+          GATEWAY_SHORT_TAG=$(echo "$GATEWAY_TAG" | rev | cut -d: -f1 | rev)
+          
+          echo "Updating Helm values with tags:"
+          echo "Menu: $MENU_SHORT_TAG"
+          echo "Order: $ORDER_SHORT_TAG"
+          echo "Gateway: $GATEWAY_SHORT_TAG"
+          
+          # Update values.yaml
+          sed -i "s/tag: .*/tag: $MENU_SHORT_TAG/" helm/classybites-chart/values.yaml
+          sed -i "s/order.*tag: .*/order-service tag: $ORDER_SHORT_TAG/" helm/classybites-chart/values.yaml
+          sed -i "s/gateway.*tag: .*/gateway tag: $GATEWAY_SHORT_TAG/" helm/classybites-chart/values.yaml
+
+      - name: Commit and push changes
+        run: |
+          if git diff --quiet; then
+            echo "No changes to commit"
+          else
+            git add helm/classybites-chart/values.yaml
+            git commit -m "chore: update image tags to $(git rev-parse --short $GITHUB_SHA)" \
+              -m "Menu: Auto-updated by GitHub Actions" \
+              -m "Release: ${{ github.ref }}"
+            git push origin HEAD:${{ github.ref }}
+          fi
+
+  # Job 3: Create GitHub Release
+  create-release:
+    name: Create Release
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build-and-push, update-helm]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Generate changelog
+        id: changelog
+        run: |
+          CHANGELOG=$(git log $(git describe --tags --abbrev=0 HEAD~1)..HEAD \
+            --pretty=format:"- %h: %s (%an)")
+          echo "body<<EOF" >> $GITHUB_OUTPUT
+          echo "$CHANGELOG" >> $GITHUB_OUTPUT
+          echo "EOF" >> $GITHUB_OUTPUT
+
+      - name: Download SBOM artifacts
+        uses: actions/download-artifact@v3
+        with:
+          name: sbom-reports
+          path: sbom-reports/
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v1
+        with:
+          body: |
+            ## What's Changed
+            ${{ steps.changelog.outputs.body }}
+            
+            ## Docker Images
+            - `docker.io/classybites/menu-service:${{ github.ref_name }}`
+            - `docker.io/classybites/order-service:${{ github.ref_name }}`
+            - `docker.io/classybites/gateway:${{ github.ref_name }}`
+            
+            ## Installation
+            ```bash
+            helm install classybites ./helm/classybites-chart \
+              --set menuService.image.tag=${{ github.ref_name }} \
+              --set orderService.image.tag=${{ github.ref_name }} \
+              --set gateway.image.tag=${{ github.ref_name }} \
+              -f helm/classybites-chart/values-prod.yaml
+            ```
+          files: sbom-reports/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Job 4: Deploy to Staging (Optional)
+  deploy-staging:
+    name: Deploy to Staging
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [build-and-push, update-helm]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up kubectl
+        uses: azure/setup-kubectl@v3
+        with:
+          version: 'v1.27.0'
+
+      - name: Configure kubeconfig
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+        run: |
+          mkdir -p ~/.kube
+          echo "$KUBE_CONFIG" | base64 -d > ~/.kube/config
+          chmod 600 ~/.kube/config
+
+      - name: Deploy using Helm
+        run: |
+          helm repo add classybites-repo https://your-helm-repo.com || true
+          helm repo update
+          
+          helm upgrade --install classybites-staging \
+            ./helm/classybites-chart \
+            -f helm/classybites-chart/values-dev.yaml \
+            --namespace classybites-staging \
+            --create-namespace \
+            --wait \
+            --timeout 5m
+        continue-on-error: true
+
+      - name: Wait for rollout
+        run: |
+          kubectl rollout status deployment/menu-service \
+            -n classybites-staging --timeout=2m || true
+          kubectl rollout status deployment/order-service \
+            -n classybites-staging --timeout=2m || true
+          kubectl rollout status deployment/gateway \
+            -n classybites-staging --timeout=2m || true
+
+      - name: Verify deployment
+        run: |
+          echo "Deployment Status:"
+          kubectl get pods -n classybites-staging
+          kubectl get svc -n classybites-staging
+
+      - name: Notify deployment
+        if: always()
+        run: |
+          echo "Staging deployment status: ${{ job.status }}"
+
+  # Job 5: Notify on Success
+  notify:
+    name: Notify
+    runs-on: ubuntu-latest
+    needs: [build-and-push, update-helm, create-release]
+    if: always()
+    steps:
+      - name: Send Slack notification
+        if: failure()
+        uses: slackapi/slack-github-action@v1.24.0
+        with:
+          webhook-url: ${{ secrets.SLACK_WEBHOOK_URL }}
+          payload: |
+            {
+              "text": "❌ Release workflow failed",
+              "blocks": [
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "*Release Workflow Failed*\nBranch: ${{ github.ref }}\nCommit: ${{ github.sha }}\nAuthor: ${{ github.actor }}"
+                  }
+                }
+              ]
+            }
+        continue-on-error: true
+
+      - name: Send success notification
+        if: success()
+        uses: slackapi/slack-github-action@v1.24.0
+        with:
+          webhook-url: ${{ secrets.SLACK_WEBHOOK_URL }}
+          payload: |
+            {
+              "text": "✅ Release completed successfully",
+              "blocks": [
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "*Release Successful*\nBranch: ${{ github.ref }}\nVersion: ${{ github.ref_name }}\nAuthor: ${{ github.actor }}"
+                  }
+                }
+              ]
+            }
+        continue-on-error: true

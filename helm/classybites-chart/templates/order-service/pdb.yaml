@@ -1,0 +1,15 @@
+{{- if and .Values.orderService.enabled .Values.orderService.pdb.enabled }}
+apiVersion: {{ include "classybites.pdb.apiVersion" . }}
+kind: PodDisruptionBudget
+metadata:
+  name: order-service-pdb
+  namespace: {{ include "classybites.namespace" . }}
+  labels:
+    {{- include "classybites.labels" . | nindent 4 }}
+    app: order-service
+spec:
+  minAvailable: {{ .Values.orderService.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      app: order-service
+{{- end }}

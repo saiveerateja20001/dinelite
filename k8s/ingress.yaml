@@ -1,0 +1,95 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: classybites-ingress
+  namespace: classybites
+  labels:
+    app: classybites
+  annotations:
+    # For NGINX Ingress Controller
+    nginx.ingress.kubernetes.io/rewrite-target: /
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    
+    # For AWS ALB Ingress Controller (Phase 8)
+    # alb.ingress.kubernetes.io/scheme: internet-facing
+    # alb.ingress.kubernetes.io/target-type: ip
+    # alb.ingress.kubernetes.io/certificate-arn: arn:aws:acm:region:account:certificate/id
+    
+    # CORS configuration
+    nginx.ingress.kubernetes.io/enable-cors: "true"
+    nginx.ingress.kubernetes.io/cors-allow-origin: "*"
+    
+    # Rate limiting
+    nginx.ingress.kubernetes.io/limit-rps: "100"
+
+spec:
+  ingressClassName: nginx
+  # ingressClassName: alb  # For AWS ALB (Phase 8)
+  
+  tls:
+    # TLS configuration
+    # In production, use cert-manager to auto-provision from Let's Encrypt
+    # - secretName: classybites-tls
+    #   hosts:
+    #     - classybites.example.com
+    
+    # For local development, comment out TLS section
+    - secretName: classybites-tls
+      hosts:
+        - classybites.example.com
+
+  rules:
+    # Main application
+    - host: classybites.example.com
+      http:
+        paths:
+          # Root path - serve frontend
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: gateway
+                port:
+                  number: 80
+
+    # Alternative: API gateway on subdomain
+    - host: api.classybites.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: gateway
+                port:
+                  number: 80
+
+    # Health check endpoint accessible externally
+    # (Optional: create separate service for this)
+    - host: health.classybites.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: gateway
+                port:
+                  number: 80
+
+---
+# Self-signed TLS certificate for local development
+# In production, use cert-manager + Let's Encrypt
+apiVersion: v1
+kind: Secret
+metadata:
+  name: classybites-tls
+  namespace: classybites
+type: kubernetes.io/tls
+# Generate with:
+# openssl req -x509 -newkey rsa:4096 -keyout key.pem -out cert.pem -days 365 -nodes \
+#   -subj "/CN=classybites.example.com"
+# kubectl create secret tls classybites-tls --cert=cert.pem --key=key.pem -n classybites --dry-run=client -o yaml
+data:
+  tls.crt: LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSURYRENDQWtTZ0F3SUJBZ0lVSzY1YUgzTEh5SkpwVmZXdzdIdGN4eEJGZG93d0RRWUpLb1pJaGtDQVFzRkFEQnYKTVFzd0NRWURWUVFHREFKV1FERVhNQnNHQTFVRUF3d1VaR1Z1YjNKbmN5QXhJRXg1YjNKbmN5Qk9iM1IwY0hCNQpMMHRIUjBjR1UzUnlZWFI1YVc1bklGTkJUSXdIQmdOVkJBY1RBMGRIUjBjR1UzUnlZWFI1YVc1bklGTkJUSXdFCkJnTlZCQVFUQVhCNVZERkJkREJoVkc5NFlXeGZZVzFoZW05dUlGUnlkWE4wSUZObGNuWnBZMlZ6SUVoNQpNQjRYRFRJeU1qQTBOVEEzTlRVMU5Wb1hEVEl6TWpBME5UQTNOVFUxTlZvd2J6RUxNQWtHQTFVRUJoTUNWa0V4Ckd6QVpCZ05WQkFNVEVtUmxibTl5WjNNZ01TQkVlWEJsY201bElGTkJUSXdIQmdOVkJBY1RBMGRIUjBjR1UzUnkKWVhSNWFXNW5JRk5CVEl3RUJnTlZCQVFUQVhCNVZERkJkREJoVkc5NFlXeGZZVzFoZW05dUlGUnlkWE4wSUZObApjblpwWTJWeklFaDVNSUlCSWpBTkJna3Foa2lHOXcwQkFRRUZBQU9DQVE4QU1JSUJDZ0tDQVFFQTJBVnBCYXdjCnJqQjJvY2JUOUo5bnoybXZlOU5iVDQzdnI3c3FmZ0piUHBCMDZ4UW5GVjI3WjBXa0VJVzE5RHIreWo3MEdVYlkKY0U5cVRqRWlreVBCbDh6S0MwSkl4eWVjQWRudmtvUGJBWW5GRzQzMlJkVk5iVmF4MGN2cG5ZMHdVdFo3MVgzMgoyVFhCczJQY0Z6clJ5VVAvWVl3VXgxVzBubUh6dGhQdUZKSWwybHo0TVJhb0FLMUxEYTRndndKSEJYWlVsN3E0CmhJTk5mN0JCU3ZlU052SWVsc0VraWRWTCtCMUdoK3hpYmFTeWM5TTcyMjNFYVBES3ZxNmlQejI2Tktydk5MOGkKRTJGanRNSUt4S0w4dVJYUVVhSDl0aXVEdDJsNDd3UjlVMEw2VDM2bWJlMDRJMmQrNURxNjR6RzlLOGNoag==Cg==
+  tls.key: LS0tLS1CRUdJTiBQUklWQVRFIEtFWS0tLS0tCk1JSUV2QUlCQURBTkJna3Foa2lHOXcwQkFRRUZBQVNDQktZd2dnU2lBZ0VCQU9DQVFVQU1JSUJFUXlBTkJna3EKaGtpRzl3MEJBUXNGQUFUU0lDQktZd2dnU2lBZ0VCQU9DQVFVQU1JSUJFUXlBTkJna3Foa2lHOXcwQkFRRUYKQUFTQ0JLS3dnZ1NpQWdFQkFPQ0FRVUEvd1F0MHZ1SGZrT1AwPQotLS0tLUVORCBQUklWQVRFIEtFWS0tLS0t

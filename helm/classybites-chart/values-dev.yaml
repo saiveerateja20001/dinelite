@@ -1,0 +1,120 @@
+# ============================================
+# ClassyBites - Helm Chart Development Values
+# ============================================
+# Use: helm install classybites ./chart -f values-dev.yaml
+
+global:
+  environment: development
+  tlsEnabled: false
+
+# Single replica for dev
+replicaCount: 1
+
+# ============================================
+# PostgreSQL Configuration (Dev)
+# ============================================
+postgres:
+  storage:
+    size: 5Gi  # Smaller storage for local dev
+  
+  # Lower resource requests
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+
+# ============================================
+# Menu Service (Dev)
+# ============================================
+menuService:
+  replicaCount: 1
+  
+  image:
+    tag: "latest"  # Always pull latest for dev
+  
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+  
+  # Disable HPA for dev
+  hpa:
+    enabled: false
+  
+  # Disable PDB for dev (only 1 replica)
+  pdb:
+    enabled: false
+
+# ============================================
+# Order Service (Dev)
+# ============================================
+orderService:
+  replicaCount: 1
+  
+  image:
+    tag: "latest"
+  
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+  
+  hpa:
+    enabled: false
+  
+  pdb:
+    enabled: false
+
+# ============================================
+# Gateway (Dev)
+# ============================================
+gateway:
+  replicaCount: 1
+  
+  image:
+    tag: "latest"
+  
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      cpu: 100m
+      memory: 128Mi
+  
+  hpa:
+    enabled: false
+  
+  pdb:
+    enabled: false
+
+# ============================================
+# Ingress (Dev)
+# ============================================
+ingress:
+  enabled: false  # Not needed for local dev
+
+# ============================================
+# Network Policies (Dev)
+# ============================================
+networkPolicy:
+  enabled: false  # Disabled for dev simplicity
+
+# ============================================
+# Monitoring (Dev)
+# ============================================
+monitoring:
+  prometheus:
+    enabled: false
+  
+  logging:
+    level: DEBUG  # More verbose logging in dev

@@ -1,0 +1,89 @@
+.menu-item {
+  transition: transform 0.3s ease, box-shadow 0.3s ease;
+}
+
+.menu-item:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.1);
+}
+
+.item-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  margin-bottom: 12px;
+}
+
+.item-name {
+  margin: 0;
+  font-size: 1.25rem;
+  flex: 1;
+  color: #333;
+}
+
+.item-price {
+  font-weight: bold;
+  font-size: 1.5rem;
+  margin-left: 12px;
+  white-space: nowrap;
+}
+
+.item-price.available {
+  color: #27ae60;
+}
+
+.item-price.unavailable {
+  color: #7f8c8d;
+  text-decoration: line-through;
+}
+
+.item-description {
+  color: #666;
+  font-size: 0.95rem;
+  margin: 12px 0;
+  line-height: 1.4;
+}
+
+.item-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.availability-badge {
+  padding: 6px 12px;
+  border-radius: 20px;
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+.availability-badge.available {
+  background-color: #d4edda;
+  color: #155724;
+}
+
+.availability-badge.unavailable {
+  background-color: #f8d7da;
+  color: #721c24;
+}
+
+.button-disabled {
+  @apply px-4 py-2 rounded font-medium transition-colors bg-gray-300 text-gray-600 cursor-not-allowed;
+}
+
+@media (max-width: 768px) {
+  .item-header {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .item-footer {
+    flex-direction: column;
+  }
+
+  .button {
+    width: 100%;
+  }
+}

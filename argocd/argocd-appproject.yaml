@@ -1,0 +1,209 @@
+---
+# ArgoCD AppProject for RBAC, Repository, and Cluster Access
+# This defines which Git repos and Kubernetes clusters teams can access
+
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: classybites
+  namespace: argocd
+spec:
+  # Description
+  description: ClassyBites microservices project
+
+  # Source repositories that applications can deploy from
+  sourceRepos:
+  - 'https://github.com/saiveerateja20001/dinelite'  # Main application repo
+  - 'https://github.com/argoproj/argo-cd.git'        # ArgoCD system repo
+
+  # Destination clusters and namespaces
+  destinations:
+  # Dev environment
+  - namespace: 'default'
+    server: 'https://kubernetes.default.svc'  # Local cluster
+    name: 'in-cluster'
+  - namespace: 'dev'
+    server: 'https://kubernetes.default.svc'
+
+  # Staging environment
+  - namespace: 'staging'
+    server: 'https://kubernetes.default.svc'
+
+  # Production environment
+  - namespace: 'prod'
+    server: 'https://kubernetes.default.svc'
+
+  # Allow access to all namespaces (for system components)
+  - namespace: '*'
+    server: '*'
+
+  # Deny all other destinations
+  denyList:
+  - server: '*'
+    namespace: 'kube-system'
+  - server: '*'
+    namespace: 'argocd'
+
+  # Cluster resources
+  clusterResourceBlacklist:
+  - group: ''
+    kind: ResourceQuota
+  - group: ''
+    kind: NetworkPolicy
+  - group: 'rbac.authorization.k8s.io'
+    kind: ClusterRoleBinding
+  - group: 'rbac.authorization.k8s.io'
+    kind: ClusterRole
+
+  # Namespace resources (allowed for all except system)
+  namespaceResourceBlacklist:
+  - group: ''
+    kind: ResourceQuota
+  - group: ''
+    kind: LimitRange
+
+  # Role to define permissions (maps to this AppProject)
+  roles:
+  - name: developers
+    description: 'Developers can view and sync dev environments'
+    policies:
+    - p, proj:classybites:developers, applications, view, classybites/*, allow
+    - p, proj:classybites:developers, applications, sync, classybites/dev*, allow
+
+  - name: devops
+    description: 'DevOps team can manage all environments'
+    policies:
+    - p, proj:classybites:devops, applications, *, classybites/*, allow
+    - p, proj:classybites:devops, repositories, *, *, allow
+
+  - name: admins
+    description: 'Admins have full access'
+    policies:
+    - p, role:admin, applications, *, classybites/*, allow
+    - p, role:admin, repositories, *, *, allow
+
+---
+# RBAC Policy ConfigMap
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-rbac-cm
+  namespace: argocd
+data:
+  policy.default: 'role:readonly'
+  policy.csv: |
+    # Grant read-only access to anonymous users
+    p, role:readonly, applications, view, default/*, allow
+    p, role:readonly, applications, view, */*, allow
+
+    # Grant developers access to dev and staging
+    p, role:developers, applications, view, classybites/*, allow
+    p, role:developers, applications, get, classybites/dev*, allow
+    p, role:developers, applications, sync, classybites/dev*, allow
+
+    # Grant DevOps access to all environments
+    p, role:devops, applications, get, classybites/*, allow
+    p, role:devops, applications, sync, classybites/*, allow
+    p, role:devops, applications, create, classybites/*, allow
+    p, role:devops, applications, update, classybites/*, allow
+    p, role:devops, applications, delete, classybites/*, allow
+
+    # Grant admin full access
+    p, role:admin, applications, *, classybites/*, allow
+    p, role:admin, repositories, *, *, allow
+    p, role:admin, accounts, *, *, allow
+    p, role:admin, logs, *, *, allow
+
+---
+# Git Repository Configuration Secret
+apiVersion: v1
+kind: Secret
+metadata:
+  name: repository-credentials
+  namespace: argocd
+  labels:
+    argocd.argoproj.io/secret-type: repository
+type: Opaque
+stringData:
+  type: git
+  url: https://github.com/saiveerateja20001/dinelite
+  password: '{{ .Values.gitPassword }}'  # Use GitHub personal access token
+  username: not_used
+  insecureIgnoreHostKey: 'false'
+
+---
+# ArgoCD Server Configuration
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-cmd-params-cm
+  namespace: argocd
+data:
+  # Server configuration
+  server.insecure: 'false'
+  server.disable.auth: 'false'
+  server.x.frame.options: 'SAMEORIGIN'
+
+  # Application auto-sync
+  application.instanceLabelKey: argocd.argoproj.io/instance
+
+  # Repository polling interval
+  reposerver.parallelism.limit: '10'
+
+  # Application reconciliation timeout
+  controller.operation.processors: '10'
+  controller.status.processors: '20'
+  controller.repo.server.timeout.seconds: '60'
+
+  # Webhook configuration (for faster sync on Git push)
+  server.webhook.github.secret: '{{ .Values.githubWebhookSecret }}'
+
+  # OIDC configuration (optional)
+  oidc.config: |
+    name: Okta
+    issuer: https://your-okta-domain.okta.com
+    clientID: your-client-id
+    clientSecret: $oidc.okta.clientSecret
+    requestedScopes: ['openid', 'profile', 'email', 'groups']
+
+---
+# Notification Configuration for Slack
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-notifications-cm
+  namespace: argocd
+data:
+  service.slack: |
+    token: $slack-token
+  trigger.on-sync-succeeded: |
+    - name: sync-succeeded
+      when: app.status.operationState.phase in ['Succeeded']
+  trigger.on-sync-failed: |
+    - name: sync-failed
+      when: app.status.operationState.phase in ['Failed', 'Error']
+  template.app-sync-succeeded: |
+    slack:
+      attachments: |
+        [{
+          "color": "#18be52",
+          "title": "{{ .app.metadata.name }}",
+          "title_link": "{{ .context.argocdUrl }}/applications/{{ .app.metadata.name }}",
+          "text": "Application synced successfully",
+          "fields": [
+            {"title": "Revision", "value": "{{ .app.status.operationState.syncResult.revision }}", "short": true},
+            {"title": "Author", "value": "{{ (call .repo.GetCommitMetadata .app.status.operationState.syncResult.revision).Author }}", "short": true}
+          ]
+        }]
+  template.app-sync-failed: |
+    slack:
+      attachments: |
+        [{
+          "color": "#e96d76",
+          "title": "{{ .app.metadata.name }}",
+          "title_link": "{{ .context.argocdUrl }}/applications/{{ .app.metadata.name }}",
+          "text": "Application sync failed",
+          "fields": [
+            {"title": "Revision", "value": "{{ .app.status.operationState.syncResult.revision }}", "short": true}
+          ]
+        }]

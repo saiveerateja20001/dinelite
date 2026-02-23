@@ -1,0 +1,20 @@
+{{- if .Values.menuService.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: menu-service
+  namespace: {{ include "classybites.namespace" . }}
+  labels:
+    {{- include "classybites.labels" . | nindent 4 }}
+    app: menu-service
+spec:
+  type: {{ .Values.menuService.service.type }}
+  ports:
+    - port: {{ .Values.menuService.service.port }}
+      targetPort: http
+      protocol: TCP
+      name: http
+  selector:
+    app: menu-service
+  sessionAffinity: None
+{{- end }}

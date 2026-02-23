@@ -1,0 +1,296 @@
+name: DAST Scan
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Environment to scan'
+        required: true
+        default: 'staging'
+        type: choice
+        options:
+          - staging
+          - production
+      scan_type:
+        description: 'Type of scan'
+        required: true
+        default: 'baseline'
+        type: choice
+        options:
+          - baseline
+          - full
+  schedule:
+    # Run every Friday at 2 AM UTC
+    - cron: '0 2 * * 5'
+
+env:
+  KUBE_NAMESPACE: classybites-staging
+  OWASP_ZAP_VERSION: 'latest'
+
+jobs:
+  # Job 1: Deploy Staging Environment
+  setup-staging:
+    name: Setup Staging Environment
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch'
+    outputs:
+      app-url: ${{ steps.get-url.outputs.app-url }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up kubectl
+        uses: azure/setup-kubectl@v3
+        with:
+          version: 'v1.27.0'
+
+      - name: Configure kubeconfig
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+        run: |
+          mkdir -p ~/.kube
+          echo "$KUBE_CONFIG" | base64 -d > ~/.kube/config
+          chmod 600 ~/.kube/config
+
+      - name: Deploy to staging with Helm
+        run: |
+          helm repo add classybites-repo https://your-helm-repo.com || true
+          helm repo update
+          
+          helm upgrade --install classybites-staging \
+            ./helm/classybites-chart \
+            -f helm/classybites-chart/values-dev.yaml \
+            --namespace ${{ env.KUBE_NAMESPACE }} \
+            --create-namespace \
+            --wait \
+            --timeout 10m
+
+      - name: Wait for services to be ready
+        run: |
+          kubectl wait --for=condition=ready pod \
+            -l app=gateway \
+            -n ${{ env.KUBE_NAMESPACE }} \
+            --timeout=5m
+
+      - name: Port-forward to gateway
+        run: |
+          kubectl port-forward svc/gateway 8080:80 \
+            -n ${{ env.KUBE_NAMESPACE }} &
+          sleep 5
+
+      - name: Get application URL
+        id: get-url
+        run: |
+          # For local port-forward
+          echo "app-url=http://localhost:8080" >> $GITHUB_OUTPUT
+
+  # Job 2: Run OWASP ZAP Baseline Scan
+  dast-baseline:
+    name: OWASP ZAP Baseline Scan
+    runs-on: ubuntu-latest
+    needs: setup-staging
+    if: always()
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Get staging URL
+        id: url
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "target-url=${{ needs.setup-staging.outputs.app-url }}" >> $GITHUB_OUTPUT
+          else
+            echo "target-url=https://staging.classybites.example.com" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Run OWASP ZAP Baseline Scan
+        uses: zaproxy/action-baseline@v0.7.0
+        with:
+          target: ${{ steps.url.outputs.target-url }}
+          rules_file_name: '.zap/rules.tsv'
+          cmd_options: '-a'
+          allow_issue_writing: false
+
+      - name: Upload ZAP report
+        if: always()
+        uses: actions/upload-artifact@v3
+        with:
+          name: zap-baseline-report
+          path: report_md.md
+
+  # Job 3: Run OWASP ZAP Full Scan (Optional)
+  dast-full:
+    name: OWASP ZAP Full Scan
+    runs-on: ubuntu-latest
+    needs: setup-staging
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.scan_type == 'full'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Get staging URL
+        id: url
+        run: |
+          echo "target-url=https://staging.classybites.example.com" >> $GITHUB_OUTPUT
+
+      - name: Run OWASP ZAP Full Scan
+        uses: zaproxy/action-full-scan@v0.7.0
+        with:
+          target: ${{ steps.url.outputs.target-url }}
+          rules_file_name: '.zap/rules.tsv'
+          cmd_options: '-a'
+          allow_issue_writing: false
+
+      - name: Upload ZAP report
+        if: always()
+        uses: actions/upload-artifact@v3
+        with:
+          name: zap-full-scan-report
+          path: report_md.md
+
+  # Job 4: Run OWASP ZAP API Scan
+  dast-api:
+    name: OWASP ZAP API Scan
+    runs-on: ubuntu-latest
+    needs: setup-staging
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Get API URL
+        id: url
+        run: |
+          echo "api-url=http://localhost:8080/api" >> $GITHUB_OUTPUT
+
+      - name: Download OpenAPI spec
+        run: |
+          mkdir -p .zap
+          # If you have an OpenAPI spec, download it
+          # curl -o .zap/openapi.json http://localhost:8080/api/openapi.json || true
+
+      - name: Run OWASP ZAP API Scan
+        uses: zaproxy/action-api-scan@v0.7.0
+        if: hashFiles('.zap/openapi.json') != ''
+        with:
+          format: openapi
+          target: .zap/openapi.json
+          rules_file_name: '.zap/rules.tsv'
+          cmd_options: '-a'
+          allow_issue_writing: false
+        continue-on-error: true
+
+      - name: Upload ZAP API scan report
+        if: always()
+        uses: actions/upload-artifact@v3
+        with:
+          name: zap-api-scan-report
+          path: report_md.md
+
+  # Job 5: Parse and Report Findings
+  report:
+    name: Security Report
+    runs-on: ubuntu-latest
+    needs: [dast-baseline, dast-full, dast-api]
+    if: always()
+    steps:
+      - name: Download all reports
+        uses: actions/download-artifact@v3
+
+      - name: Generate summary
+        run: |
+          echo "# OWASP ZAP Security Scan Report" > security-report.md
+          echo "" >> security-report.md
+          echo "## Scan Results" >> security-report.md
+          echo "" >> security-report.md
+          echo "### Baseline Scan" >> security-report.md
+          if [ -f "zap-baseline-report/report_md.md" ]; then
+            cat zap-baseline-report/report_md.md >> security-report.md
+          else
+            echo "No baseline scan report found" >> security-report.md
+          fi
+          echo "" >> security-report.md
+          echo "### Full Scan" >> security-report.md
+          if [ -f "zap-full-scan-report/report_md.md" ]; then
+            cat zap-full-scan-report/report_md.md >> security-report.md
+          else
+            echo "No full scan report found" >> security-report.md
+          fi
+          echo "" >> security-report.md
+          echo "### API Scan" >> security-report.md
+          if [ -f "zap-api-scan-report/report_md.md" ]; then
+            cat zap-api-scan-report/report_md.md >> security-report.md
+          else
+            echo "No API scan report found" >> security-report.md
+          fi
+
+      - name: Upload summary report
+        uses: actions/upload-artifact@v3
+        with:
+          name: security-scan-report
+          path: security-report.md
+
+      - name: Comment PR with findings
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const report = fs.readFileSync('security-report.md', 'utf8');
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: '## 🔒 Security Scan Results\n\n' + report
+            });
+
+      - name: Send Slack notification
+        if: always()
+        uses: slackapi/slack-github-action@v1.24.0
+        with:
+          webhook-url: ${{ secrets.SLACK_WEBHOOK_URL }}
+          payload: |
+            {
+              "text": "🔒 OWASP ZAP Scan Completed",
+              "blocks": [
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "*Security Scan Report*\nStatus: ${{ job.status }}\nEnvironment: ${{ github.event.inputs.environment }}\nScan Type: ${{ github.event.inputs.scan_type }}"
+                  }
+                }
+              ]
+            }
+        continue-on-error: true
+
+  # Job 6: Cleanup Staging
+  cleanup:
+    name: Cleanup Staging
+    runs-on: ubuntu-latest
+    if: always() && github.event_name == 'workflow_dispatch'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up kubectl
+        uses: azure/setup-kubectl@v3
+        with:
+          version: 'v1.27.0'
+
+      - name: Configure kubeconfig
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+        run: |
+          mkdir -p ~/.kube
+          echo "$KUBE_CONFIG" | base64 -d > ~/.kube/config
+          chmod 600 ~/.kube/config
+
+      - name: Delete staging deployment
+        run: |
+          helm uninstall classybites-staging \
+            -n ${{ env.KUBE_NAMESPACE }} || true
+          kubectl delete namespace ${{ env.KUBE_NAMESPACE }} || true
+
+      - name: Verify cleanup
+        run: |
+          echo "Staging environment cleaned up"

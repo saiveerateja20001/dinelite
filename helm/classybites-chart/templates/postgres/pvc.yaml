@@ -1,0 +1,19 @@
+{{- if and .Values.postgres.enabled .Values.postgres.storage.enabled }}
+# Note: PVCs for StatefulSet are automatically created from volumeClaimTemplates
+# This file is for reference and can be used for manual PVC creation if needed
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-data
+  namespace: {{ include "classybites.namespace" . }}
+  labels:
+    {{- include "classybites.labels" . | nindent 4 }}
+    app: postgres
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: {{ .Values.postgres.storage.storageClass }}
+  resources:
+    requests:
+      storage: {{ .Values.postgres.storage.size }}
+{{- end }}

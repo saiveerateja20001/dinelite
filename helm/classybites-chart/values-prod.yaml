@@ -1,0 +1,187 @@
+# ============================================
+# ClassyBites - Helm Chart Production Values
+# ============================================
+# Use: helm install classybites ./chart -f values-prod.yaml
+
+global:
+  environment: production
+  tlsEnabled: true
+  tlsSecret: classybites-tls
+  domain: classybites.example.com
+
+# HA replicas
+replicaCount: 3
+
+# ============================================
+# PostgreSQL Configuration (Prod)
+# ============================================
+postgres:
+  replicas: 1
+  # For HA, set replicas: 3 and use Patroni or similar
+  
+  password: CHANGE_ME_SECURE_PASSWORD_HERE
+  rootPassword: CHANGE_ME_ROOT_PASSWORD_HERE
+  
+  storage:
+    size: 100Gi  # Production-grade storage
+    storageClass: fast-ssd  # Use fast SSD for production
+  
+  # Production resource limits
+  resources:
+    requests:
+      cpu: 500m
+      memory: 512Mi
+    limits:
+      cpu: 2000m
+      memory: 2Gi
+  
+  # Backup configuration
+  backup:
+    enabled: true
+    schedule: "0 2 * * *"  # Daily at 2 AM UTC
+    retention: 30  # Keep 30 days of backups
+
+# ============================================
+# Menu Service (Prod)
+# ============================================
+menuService:
+  replicaCount: 3
+  
+  image:
+    tag: "1.0.0"  # Specific version in prod
+    pullPolicy: IfNotPresent
+  
+  resources:
+    requests:
+      cpu: 200m
+      memory: 256Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+  
+  # Production HPA
+  hpa:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 10
+    targetCPUUtilization: 70
+    targetMemoryUtilization: 80
+  
+  # Production PDB
+  pdb:
+    enabled: true
+    minAvailable: 2  # Min 2 pods available during disruptions
+
+# ============================================
+# Order Service (Prod)
+# ============================================
+orderService:
+  replicaCount: 3
+  
+  image:
+    tag: "1.0.0"
+    pullPolicy: IfNotPresent
+  
+  resources:
+    requests:
+      cpu: 200m
+      memory: 256Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+  
+  hpa:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 10
+    targetCPUUtilization: 70
+    targetMemoryUtilization: 80
+  
+  pdb:
+    enabled: true
+    minAvailable: 2
+
+# ============================================
+# Gateway (Prod)
+# ============================================
+gateway:
+  replicaCount: 3
+  
+  image:
+    tag: "1.0.0"
+    pullPolicy: IfNotPresent
+  
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  
+  hpa:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 8
+    targetCPUUtilization: 75
+  
+  pdb:
+    enabled: true
+    minAvailable: 2
+
+# ============================================
+# Ingress (Prod)
+# ============================================
+ingress:
+  enabled: true
+  className: nginx
+  # className: alb  # AWS ALB
+  
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/rewrite-target: /
+    nginx.ingress.kubernetes.io/enable-cors: "true"
+    nginx.ingress.kubernetes.io/limit-rps: "500"  # Rate limiting
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+  
+  hosts:
+    - host: classybites.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  
+  tls:
+    enabled: true
+    # Use cert-manager for automatic SSL certificates
+    # Or provide pre-existing secret:
+    # - secretName: classybites-tls
+    #   hosts:
+    #     - classybites.example.com
+
+# ============================================
+# Network Policies (Prod)
+# ============================================
+networkPolicy:
+  enabled: true  # Enable zero-trust networking
+
+# ============================================
+# Monitoring & Logging (Prod)
+# ============================================
+monitoring:
+  prometheus:
+    enabled: true
+    port: 9090
+    retention: 15d  # Keep 15 days of metrics
+  
+  logging:
+    level: INFO
+    format: json
+    retention: 30d  # Keep 30 days of logs
+
+# ============================================
+# Pod Security & RBAC (Prod)
+# ============================================
+podSecurityStandards:
+  enforce: restricted
+  audit: restricted
+  warn: restricted

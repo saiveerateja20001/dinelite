@@ -1,0 +1,126 @@
+# Pod Failure Chaos Experiment
+apiVersion: chaos-mesh.org/v1alpha1
+kind: PodChaos
+metadata:
+  name: menu-service-pod-failure
+  namespace: chaos-testing
+spec:
+  action: pod-failure  # kill pods
+  mode: fixed
+  value: 1  # Kill 1 pod at a time
+  scheduler:
+    cron: "@every 5m"  # Every 5 minutes
+  selector:
+    namespaces:
+      - classybites
+    labelSelectors:
+      app: menu-service
+  duration: 30s  # Each failure lasts 30 seconds
+  gracePeriod: 0
+
+---
+# Network Latency Chaos Experiment
+apiVersion: chaos-mesh.org/v1alpha1
+kind: NetworkChaos
+metadata:
+  name: menu-service-latency
+  namespace: chaos-testing
+spec:
+  action: delay  # Add network latency
+  mode: percentage
+  percentage: 50  # Affect 50% of traffic
+  scheduler:
+    cron: "@every 10m"
+  selector:
+    namespaces:
+      - classybites
+    labelSelectors:
+      app: menu-service
+  delay:
+    latency: 200ms  # Add 200ms latency
+    jitter: 50ms    # Random jitter ±50ms
+  duration: 2m
+
+---
+# Network Packet Loss Chaos Experiment
+apiVersion: chaos-mesh.org/v1alpha1
+kind: NetworkChaos
+metadata:
+  name: order-service-packet-loss
+  namespace: chaos-testing
+spec:
+  action: loss  # Simulate packet loss
+  mode: percentage
+  percentage: 10  # Affect 10% of packets
+  scheduler:
+    cron: "@every 15m"
+  selector:
+    namespaces:
+      - classybites
+    labelSelectors:
+      app: order-service
+  loss:
+    loss: "5"  # 5% packet loss
+  duration: 1m
+
+---
+# CPU Stress Chaos Experiment
+apiVersion: chaos-mesh.org/v1alpha1
+kind: PodChaos
+metadata:
+  name: gateway-cpu-stress
+  namespace: chaos-testing
+spec:
+  action: pod-kill  # Kill pod under stress
+  mode: fixed
+  value: 1
+  selector:
+    namespaces:
+      - classybites
+    labelSelectors:
+      app: gateway
+  scheduler:
+    cron: "@every 20m"
+  duration: 1m
+
+---
+# Database Connection Chaos
+apiVersion: chaos-mesh.org/v1alpha1
+kind: NetworkChaos
+metadata:
+  name: postgres-connection-chaos
+  namespace: chaos-testing
+spec:
+  action: delay
+  mode: fixed
+  value: 1
+  scheduler:
+    cron: "@once"  # Manual trigger
+  selector:
+    namespaces:
+      - classybites
+    labelSelectors:
+      app: postgres
+  delay:
+    latency: 500ms
+  duration: 30s
+
+---
+# Rolling Failure (Sequential pod failures)
+apiVersion: chaos-mesh.org/v1alpha1
+kind: PodChaos
+metadata:
+  name: rolling-pod-failure
+  namespace: chaos-testing
+spec:
+  action: pod-failure
+  mode: fixed-percent
+  value: 33  # Kill 33% of pods
+  selector:
+    namespaces:
+      - classybites
+    labelSelectors:
+      app: menu-service
+  scheduler:
+    cron: "@every 30m"
+  duration: 1m

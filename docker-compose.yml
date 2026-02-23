@@ -1,0 +1,161 @@
+version: '3.8'
+
+# ============================================
+# ClassyBites - Local Development Compose
+# ============================================
+
+services:
+  # ============================================
+  # PostgreSQL Database
+  # ============================================
+  postgres:
+    image: postgres:15-alpine
+    container_name: classybites-postgres
+    environment:
+      POSTGRES_USER: ${DB_USER:-classybites_app}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-localdevpassword}
+      POSTGRES_DB: ${DB_NAME:-classybites_db}
+    ports:
+      - "5432:5432"
+    volumes:
+      - classybites_postgres_data:/var/lib/postgresql/data
+      - ./scripts/init-db.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    networks:
+      - classybites-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-classybites_app}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # ============================================
+  # Menu Service
+  # ============================================
+  menu-service:
+    build:
+      context: ./backend/menu-service
+      dockerfile: Dockerfile
+    container_name: classybites-menu-service
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      SERVICE_NAME: menu-service
+      SERVICE_PORT: 8080
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-classybites_db}
+      DB_USER: ${DB_USER:-classybites_app}
+      DB_PASSWORD: ${DB_PASSWORD:-localdevpassword}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_FORMAT: json
+    ports:
+      - "8001:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - classybites-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+
+  # ============================================
+  # Order Service
+  # ============================================
+  order-service:
+    build:
+      context: ./backend/order-service
+      dockerfile: Dockerfile
+    container_name: classybites-order-service
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      SERVICE_NAME: order-service
+      SERVICE_PORT: 8080
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-classybites_db}
+      DB_USER: ${DB_USER:-classybites_app}
+      DB_PASSWORD: ${DB_PASSWORD:-localdevpassword}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_FORMAT: json
+      MENU_SERVICE_URL: http://menu-service:8080
+      MENU_SERVICE_TIMEOUT_SECONDS: 5
+      ENABLE_RECOMMENDATIONS: "false"
+    ports:
+      - "8002:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      menu-service:
+        condition: service_healthy
+    networks:
+      - classybites-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+
+  # ============================================
+  # API Gateway (NGINX)
+  # ============================================
+  gateway:
+    build:
+      context: ./gateway
+      dockerfile: Dockerfile
+    container_name: classybites-gateway
+    ports:
+      - "8080:80"
+    depends_on:
+      menu-service:
+        condition: service_healthy
+      order-service:
+        condition: service_healthy
+    networks:
+      - classybites-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+
+  # ============================================
+  # Frontend (React + NGINX)
+  # ============================================
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: classybites-frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      gateway:
+        condition: service_healthy
+    networks:
+      - classybites-network
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O-", "http://localhost/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+
+# ============================================
+# Networks
+# ============================================
+networks:
+  classybites-network:
+    driver: bridge
+
+# ============================================
+# Volumes
+# ============================================
+volumes:
+  classybites_postgres_data:
+    driver: local

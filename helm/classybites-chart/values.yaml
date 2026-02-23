@@ -1,0 +1,353 @@
+# ============================================
+# ClassyBites - Helm Chart Default Values
+# ============================================
+
+global:
+  # Kubernetes namespace
+  namespace: classybites
+  
+  # Image pull policy
+  imagePullPolicy: IfNotPresent
+  
+  # Environment (development/staging/production)
+  environment: development
+  
+  # Domain for ingress
+  domain: classybites.example.com
+  
+  # TLS enabled
+  tlsEnabled: false
+  tlsSecret: classybites-tls
+
+# ============================================
+# Default Replica Count
+# ============================================
+replicaCount: 3
+
+# ============================================
+# Namespace Creation
+# ============================================
+namespaceCreate: true
+
+# ============================================
+# PostgreSQL Configuration
+# ============================================
+postgres:
+  enabled: true
+  image: postgres:15-alpine
+  imagePullPolicy: IfNotPresent
+  
+  replicas: 1
+  port: 5432
+  
+  # Database configuration
+  database: classybites_db
+  user: classybites_app
+  password: changeme-strong-password-prod  # CHANGE IN PRODUCTION!
+  rootPassword: changeme-root-password    # CHANGE IN PRODUCTION!
+  
+  # Storage
+  storage:
+    enabled: true
+    size: 10Gi
+    storageClass: standard
+    # Use 'fast-ssd' for production: fast-ssd
+    # Use 'premium-rwo' for AWS: premium-rwo
+  
+  # Resource limits
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  
+  # Liveness/Readiness probes
+  livenessProbe:
+    enabled: true
+    initialDelaySeconds: 30
+    periodSeconds: 10
+  
+  readinessProbe:
+    enabled: true
+    initialDelaySeconds: 5
+    periodSeconds: 5
+
+# ============================================
+# Menu Service Configuration
+# ============================================
+menuService:
+  enabled: true
+  name: menu-service
+  
+  # Image
+  image:
+    repository: classybites/menu-service
+    tag: "latest"
+    pullPolicy: IfNotPresent
+  
+  # Replicas (overrides global.replicaCount if set)
+  replicaCount: 3
+  
+  # Service
+  service:
+    type: ClusterIP
+    port: 8080
+    targetPort: 8080
+  
+  # Ingress
+  ingress:
+    enabled: false
+    path: /api/menu
+    pathType: Prefix
+  
+  # Resource management
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  
+  # Probes
+  livenessProbe:
+    enabled: true
+    path: /health
+    initialDelaySeconds: 20
+    periodSeconds: 10
+  
+  readinessProbe:
+    enabled: true
+    path: /readiness
+    initialDelaySeconds: 10
+    periodSeconds: 5
+  
+  # Auto-scaling
+  hpa:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 5
+    targetCPUUtilization: 70
+    targetMemoryUtilization: 80
+  
+  # Pod Disruption Budget
+  pdb:
+    enabled: false
+    minAvailable: 2
+  
+  # Environment variables from ConfigMap
+  env: {}
+  
+  # Sensitive environment variables from Secret
+  envSecrets:
+    DB_USER:
+      name: db-credentials
+      key: DB_USER
+    DB_PASSWORD:
+      name: db-credentials
+      key: DB_PASSWORD
+
+# ============================================
+# Order Service Configuration
+# ============================================
+orderService:
+  enabled: true
+  name: order-service
+  
+  # Image
+  image:
+    repository: classybites/order-service
+    tag: "latest"
+    pullPolicy: IfNotPresent
+  
+  # Replicas
+  replicaCount: 3
+  
+  # Service
+  service:
+    type: ClusterIP
+    port: 8080
+    targetPort: 8080
+  
+  # Ingress
+  ingress:
+    enabled: false
+    path: /api/orders
+    pathType: Prefix
+  
+  # Resource management
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  
+  # Probes
+  livenessProbe:
+    enabled: true
+    path: /health
+    initialDelaySeconds: 20
+    periodSeconds: 10
+  
+  readinessProbe:
+    enabled: true
+    path: /readiness
+    initialDelaySeconds: 10
+    periodSeconds: 5
+  
+  # Auto-scaling
+  hpa:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 5
+    targetCPUUtilization: 70
+    targetMemoryUtilization: 80
+  
+  # Pod Disruption Budget
+  pdb:
+    enabled: false
+    minAvailable: 2
+  
+  # Environment variables
+  env: {}
+  
+  # Sensitive environment variables
+  envSecrets:
+    DB_USER:
+      name: db-credentials
+      key: DB_USER
+    DB_PASSWORD:
+      name: db-credentials
+      key: DB_PASSWORD
+
+# ============================================
+# API Gateway Configuration
+# ============================================
+gateway:
+  enabled: true
+  name: gateway
+  
+  # Image
+  image:
+    repository: classybites/gateway
+    tag: "latest"
+    pullPolicy: IfNotPresent
+  
+  # Replicas
+  replicaCount: 3
+  
+  # Service
+  service:
+    type: ClusterIP
+    port: 80
+    targetPort: 80
+  
+  # Resource management
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 250m
+      memory: 256Mi
+  
+  # Probes
+  livenessProbe:
+    enabled: true
+    path: /health
+    initialDelaySeconds: 10
+    periodSeconds: 10
+  
+  readinessProbe:
+    enabled: true
+    path: /health
+    initialDelaySeconds: 5
+    periodSeconds: 5
+  
+  # Auto-scaling
+  hpa:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 5
+    targetCPUUtilization: 75
+  
+  # Pod Disruption Budget
+  pdb:
+    enabled: false
+    minAvailable: 2
+
+# ============================================
+# Ingress Configuration
+# ============================================
+ingress:
+  enabled: true
+  className: nginx
+  # className: alb  # For AWS ALB
+  
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+    nginx.ingress.kubernetes.io/enable-cors: "true"
+    nginx.ingress.kubernetes.io/limit-rps: "100"
+  
+  # Host
+  hosts:
+    - host: classybites.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  
+  # TLS
+  tls:
+    enabled: false
+    # - secretName: classybites-tls
+    #   hosts:
+    #     - classybites.example.com
+
+# ============================================
+# Network Policies
+# ============================================
+networkPolicy:
+  enabled: false
+
+# ============================================
+# Service Account & RBAC
+# ============================================
+serviceAccount:
+  create: true
+  name: classybites
+  annotations: {}
+
+# ============================================
+# Pod Security Context
+# ============================================
+podSecurityContext:
+  fsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
+
+# ============================================
+# Container Security Context
+# ============================================
+securityContext:
+  allowPrivilegeEscalation: false
+  runAsNonRoot: true
+  readOnlyRootFilesystem: false
+  capabilities:
+    drop:
+      - ALL
+
+# ============================================
+# Monitoring & Logging
+# ============================================
+monitoring:
+  prometheus:
+    enabled: false
+    port: 9090
+  
+  logging:
+    level: INFO
+    format: json

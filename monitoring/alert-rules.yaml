@@ -1,0 +1,248 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: classybites-alerts
+  namespace: monitoring
+spec:
+  groups:
+  - name: classybites.rules
+    interval: 30s
+    rules:
+    # Memory Alerts
+    - alert: HighMemoryUsage
+      expr: |
+        (container_memory_usage_bytes{pod=~"menu-service|order-service|gateway"} /
+         container_spec_memory_limit_bytes{pod=~"menu-service|order-service|gateway"}) > 0.85
+      for: 3m
+      labels:
+        severity: warning
+        component: "{{ $labels.pod }}"
+      annotations:
+        summary: "High memory usage detected"
+        description: "Pod {{ $labels.pod }} memory usage is {{ humanize $value }}%"
+
+    - alert: CriticalMemoryUsage
+      expr: |
+        (container_memory_usage_bytes{pod=~"menu-service|order-service|gateway"} /
+         container_spec_memory_limit_bytes{pod=~"menu-service|order-service|gateway"}) > 0.95
+      for: 1m
+      labels:
+        severity: critical
+      annotations:
+        summary: "Critical memory usage detected"
+        description: "Pod {{ $labels.pod }} is running out of memory"
+
+    # CPU Alerts
+    - alert: HighCPUUsage
+      expr: |
+        rate(container_cpu_usage_seconds_total{pod=~"menu-service|order-service|gateway"}[5m]) > 0.7
+      for: 5m
+      labels:
+        severity: warning
+      annotations:
+        summary: "High CPU usage detected"
+        description: "Pod {{ $labels.pod }} CPU usage is {{ humanize $value }}%"
+
+    - alert: CriticalCPUUsage
+      expr: |
+        rate(container_cpu_usage_seconds_total{pod=~"menu-service|order-service|gateway"}[5m]) > 0.9
+      for: 2m
+      labels:
+        severity: critical
+      annotations:
+        summary: "Critical CPU usage detected"
+        description: "Pod {{ $labels.pod }} CPU usage is {{ humanize $value }}%"
+
+    # Pod Restart Alerts
+    - alert: PodRestartingFrequently
+      expr: |
+        increase(kube_pod_container_status_restarts_total{pod=~"menu-service|order-service|gateway"}[15m]) > 2
+      for: 5m
+      labels:
+        severity: warning
+      annotations:
+        summary: "Pod restarting frequently"
+        description: "Pod {{ $labels.pod }} has restarted {{ $value }} times in 15 minutes"
+
+    # Service Down Alerts
+    - alert: ServiceDown
+      expr: |
+        up{job=~"menu-service|order-service|gateway"} == 0
+      for: 30s
+      labels:
+        severity: critical
+      annotations:
+        summary: "Service is down"
+        description: "{{ $labels.job }} has been down for 30 seconds"
+
+    # Request Latency Alerts
+    - alert: HighRequestLatency
+      expr: |
+        histogram_quantile(0.95,
+          rate(http_request_duration_seconds_bucket{job=~"menu-service|order-service"}[5m])
+        ) > 1
+      for: 5m
+      labels:
+        severity: warning
+      annotations:
+        summary: "High request latency"
+        description: "{{ $labels.job }} 95th percentile latency is {{ humanize $value }}s"
+
+    # Error Rate Alerts
+    - alert: HighErrorRate
+      expr: |
+        (sum(rate(http_requests_total{job=~"menu-service|order-service", status=~"5.."}[5m]))
+         / sum(rate(http_requests_total{job=~"menu-service|order-service"}[5m]))) > 0.01
+      for: 3m
+      labels:
+        severity: warning
+      annotations:
+        summary: "High error rate detected"
+        description: "{{ $labels.job }} error rate is {{ humanize $value }}%"
+
+    # Database Connection Pool Alerts
+    - alert: DatabaseConnectionPoolNearCapacity
+      expr: |
+        pg_stat_activity_count > 90
+      for: 2m
+      labels:
+        severity: warning
+      annotations:
+        summary: "Database connection pool near capacity"
+        description: "Active connections: {{ $value }}/100"
+
+    - alert: DatabaseConnectionPoolFull
+      expr: |
+        pg_stat_activity_count > 98
+      for: 1m
+      labels:
+        severity: critical
+      annotations:
+        summary: "Database connection pool full"
+        description: "Active connections: {{ $value }}/100"
+
+    # Replication Lag Alerts
+    - alert: DatabaseReplicationLag
+      expr: |
+        pg_replication_lag_seconds > 5
+      for: 2m
+      labels:
+        severity: warning
+      annotations:
+        summary: "Database replication lag detected"
+        description: "Replication lag: {{ humanize $value }}s"
+
+    - alert: DatabaseReplicationCritical
+      expr: |
+        pg_replication_lag_seconds > 30
+      for: 1m
+      labels:
+        severity: critical
+      annotations:
+        summary: "Critical database replication lag"
+        description: "Replication lag: {{ humanize $value }}s"
+
+    # Disk Space Alerts
+    - alert: LowDiskSpace
+      expr: |
+        (node_filesystem_avail_bytes / node_filesystem_size_bytes) < 0.2
+      for: 5m
+      labels:
+        severity: warning
+      annotations:
+        summary: "Low disk space"
+        description: "{{ $labels.device }} has {{ humanize $value }}% free space"
+
+    - alert: CriticalDiskSpace
+      expr: |
+        (node_filesystem_avail_bytes / node_filesystem_size_bytes) < 0.05
+      for: 1m
+      labels:
+        severity: critical
+      annotations:
+        summary: "Critical disk space"
+        description: "{{ $labels.device }} has {{ humanize $value }}% free space"
+
+    # HPA Alerts
+    - alert: HorizontalPodAutoscalerMaxedOut
+      expr: |
+        kube_horizontalpodautoscaler_status_current_replicas{namespace="classybites"}
+        == kube_horizontalpodautoscaler_status_desired_replicas{namespace="classybites"}
+      for: 10m
+      labels:
+        severity: warning
+      annotations:
+        summary: "HPA has maxed out"
+        description: "{{ $labels.horizontalpodautoscaler }} is at max replicas: {{ $value }}"
+
+    # PDB Alerts
+    - alert: PodDisruptionBudgetDisrupted
+      expr: |
+        kube_poddisruptionbudget_status_disruptions_allowed{namespace="classybites"} == 0
+      for: 2m
+      labels:
+        severity: warning
+      annotations:
+        summary: "PDB is not allowing disruptions"
+        description: "{{ $labels.poddisruptionbudget }} does not allow disruptions"
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alertmanager-config
+  namespace: monitoring
+data:
+  alertmanager.yml: |
+    global:
+      resolve_timeout: 5m
+      slack_api_url: '${SLACK_WEBHOOK_URL}'  # Set via env var
+
+    route:
+      receiver: 'default'
+      group_by: ['alertname', 'cluster', 'service']
+      group_wait: 10s
+      group_interval: 10s
+      repeat_interval: 12h
+
+      routes:
+      - match:
+          severity: critical
+        receiver: 'critical'
+        continue: true
+        group_wait: 0s
+        repeat_interval: 1h
+
+      - match:
+          severity: warning
+        receiver: 'warning'
+        group_wait: 30s
+
+    receivers:
+    - name: 'default'
+      slack_configs:
+      - channel: '#alerts'
+        title: 'Alert: {{ .GroupLabels.alertname }}'
+        text: '{{ .CommonAnnotations.description }}'
+        send_resolved: true
+
+    - name: 'critical'
+      slack_configs:
+      - channel: '#critical-alerts'
+        title: '🚨 CRITICAL: {{ .GroupLabels.alertname }}'
+        text: '{{ .CommonAnnotations.description }}'
+        send_resolved: true
+
+    - name: 'warning'
+      slack_configs:
+      - channel: '#alerts'
+        title: '⚠️ WARNING: {{ .GroupLabels.alertname }}'
+        text: '{{ .CommonAnnotations.description }}'
+        send_resolved: true
+
+    inhibit_rules:
+    - source_match:
+        severity: 'critical'
+      target_match:
+        severity: 'warning'
+      equal: ['alertname', 'cluster', 'service']

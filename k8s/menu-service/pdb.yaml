@@ -1,0 +1,12 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: menu-service-pdb
+  namespace: classybites
+  labels:
+    app: menu-service
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: menu-service

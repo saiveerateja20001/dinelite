@@ -1,0 +1,332 @@
+---
+# Menu Service ArgoCD Application (Dev Environment)
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: menu-service-dev
+  namespace: argocd
+spec:
+  project: classybites
+  
+  source:
+    repoURL: https://github.com/saiveerateja20001/dinelite
+    targetRevision: main
+    path: gitops/dev/menu-service
+    
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: dev
+  
+  syncPolicy:
+    automated:
+      prune: true      # Delete resources removed from Git
+      selfHeal: true   # Auto-sync if cluster drifts from Git
+    syncOptions:
+    - CreateNamespace=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+
+---
+# Menu Service ArgoCD Application (Staging Environment)
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: menu-service-staging
+  namespace: argocd
+spec:
+  project: classybites
+  
+  source:
+    repoURL: https://github.com/saiveerateja20001/dinelite
+    targetRevision: main
+    path: gitops/staging/menu-service
+    
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: staging
+  
+  syncPolicy:
+    syncOptions:
+    - CreateNamespace=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+  # Manual sync for staging (requires approval)
+
+---
+# Menu Service ArgoCD Application (Production Environment)
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: menu-service-prod
+  namespace: argocd
+spec:
+  project: classybites
+  
+  source:
+    repoURL: https://github.com/saiveerateja20001/dinelite
+    targetRevision: main
+    path: gitops/prod/menu-service
+    
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: prod
+  
+  syncPolicy:
+    syncOptions:
+    - CreateNamespace=true
+    - PrunePropagationPolicy=foreground
+    - RespectIgnoreDifferences=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+  # Manual sync for production (requires approval)
+
+  ignoreDifferences:
+  - group: apps
+    kind: Deployment
+    jsonPointers:
+    - /spec/replicas  # Don't sync replicas (HPA manages these)
+
+---
+# Order Service ArgoCD Application (Dev Environment)
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: order-service-dev
+  namespace: argocd
+spec:
+  project: classybites
+  
+  source:
+    repoURL: https://github.com/saiveerateja20001/dinelite
+    targetRevision: main
+    path: gitops/dev/order-service
+    
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: dev
+  
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+
+---
+# Order Service ArgoCD Application (Staging Environment)
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: order-service-staging
+  namespace: argocd
+spec:
+  project: classybites
+  
+  source:
+    repoURL: https://github.com/saiveerateja20001/dinelite
+    targetRevision: main
+    path: gitops/staging/order-service
+    
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: staging
+  
+  syncPolicy:
+    syncOptions:
+    - CreateNamespace=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+
+---
+# Order Service ArgoCD Application (Production Environment)
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: order-service-prod
+  namespace: argocd
+spec:
+  project: classybites
+  
+  source:
+    repoURL: https://github.com/saiveerateja20001/dinelite
+    targetRevision: main
+    path: gitops/prod/order-service
+    
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: prod
+  
+  syncPolicy:
+    syncOptions:
+    - CreateNamespace=true
+    - PrunePropagationPolicy=foreground
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+
+  ignoreDifferences:
+  - group: apps
+    kind: Deployment
+    jsonPointers:
+    - /spec/replicas
+
+---
+# Gateway ArgoCD Application (Dev Environment)
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: gateway-dev
+  namespace: argocd
+spec:
+  project: classybites
+  
+  source:
+    repoURL: https://github.com/saiveerateja20001/dinelite
+    targetRevision: main
+    path: gitops/dev/gateway
+    
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: dev
+  
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+
+---
+# Gateway ArgoCD Application (Production Environment)
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: gateway-prod
+  namespace: argocd
+spec:
+  project: classybites
+  
+  source:
+    repoURL: https://github.com/saiveerateja20001/dinelite
+    targetRevision: main
+    path: gitops/prod/gateway
+    
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: prod
+  
+  syncPolicy:
+    syncOptions:
+    - CreateNamespace=true
+    - PrunePropagationPolicy=foreground
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+
+  ignoreDifferences:
+  - group: apps
+    kind: Deployment
+    jsonPointers:
+    - /spec/replicas
+
+---
+# PostgreSQL Database Application (Dev Environment)
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: postgres-dev
+  namespace: argocd
+spec:
+  project: classybites
+  
+  source:
+    repoURL: https://github.com/saiveerateja20001/dinelite
+    targetRevision: main
+    path: gitops/dev/postgres
+    
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: dev
+  
+  syncPolicy:
+    syncOptions:
+    - CreateNamespace=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+  # Manual sync for database (data loss prevention)
+
+---
+# PostgreSQL Database Application (Production Environment)
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: postgres-prod
+  namespace: argocd
+spec:
+  project: classybites
+  
+  source:
+    repoURL: https://github.com/saiveerateja20001/dinelite
+    targetRevision: main
+    path: gitops/prod/postgres
+    
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: prod
+  
+  syncPolicy:
+    syncOptions:
+    - CreateNamespace=true
+    - PrunePropagationPolicy=background  # Don't force delete PVCs
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+  # Manual sync for production database
+
+  ignoreDifferences:
+  - group: apps
+    kind: StatefulSet
+    jsonPointers:
+    - /spec/replicas  # Don't sync replicas
+    - /spec/updateStrategy  # Don't sync update strategy

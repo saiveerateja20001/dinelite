@@ -1,0 +1,15 @@
+{{- if and .Values.menuService.enabled .Values.menuService.pdb.enabled }}
+apiVersion: {{ include "classybites.pdb.apiVersion" . }}
+kind: PodDisruptionBudget
+metadata:
+  name: menu-service-pdb
+  namespace: {{ include "classybites.namespace" . }}
+  labels:
+    {{- include "classybites.labels" . | nindent 4 }}
+    app: menu-service
+spec:
+  minAvailable: {{ .Values.menuService.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      app: menu-service
+{{- end }}

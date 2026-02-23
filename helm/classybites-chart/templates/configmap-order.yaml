@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: order-service-config
+  namespace: {{ include "classybites.namespace" . }}
+  labels:
+    {{- include "classybites.labels" . | nindent 4 }}
+    app: order-service
+data:
+  APP_ENV: {{ include "classybites.environment" . | quote }}
+  SERVICE_NAME: "order-service"
+  SERVICE_PORT: {{ .Values.orderService.service.port | quote }}
+  DB_HOST: "postgres"
+  DB_PORT: {{ .Values.postgres.port | quote }}
+  DB_NAME: {{ .Values.postgres.database | quote }}
+  LOG_LEVEL: {{ .Values.monitoring.logging.level | quote }}
+  LOG_FORMAT: {{ .Values.monitoring.logging.format | quote }}
+  MENU_SERVICE_URL: "http://menu-service:{{ .Values.menuService.service.port }}"
+  MENU_SERVICE_TIMEOUT_SECONDS: "5"
+  ENABLE_RECOMMENDATIONS: "false"
+  {{- with .Values.orderService.env }}
+  {{- toYaml . | nindent 2 }}
+  {{- end }}

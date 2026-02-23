@@ -1,0 +1,112 @@
+{{- if .Values.menuService.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: menu-service
+  namespace: {{ include "classybites.namespace" . }}
+  labels:
+    {{- include "classybites.labels" . | nindent 4 }}
+    app: menu-service
+spec:
+  replicas: {{ .Values.menuService.replicaCount }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: menu-service
+  template:
+    metadata:
+      labels:
+        app: menu-service
+        {{- include "classybites.labels" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "classybites.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: app
+                      operator: In
+                      values:
+                        - menu-service
+                topologyKey: kubernetes.io/hostname
+
+      initContainers:
+        - name: wait-for-db
+          image: busybox:1.35
+          command:
+            - 'sh'
+            - '-c'
+            - 'until nc -zv postgres.{{ include "classybites.namespace" . }}.svc.cluster.local 5432; do echo waiting for postgres; sleep 2; done'
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+
+      containers:
+        - name: menu-service
+          image: "{{ .Values.menuService.image.repository }}:{{ .Values.menuService.image.tag }}"
+          imagePullPolicy: {{ .Values.menuService.image.pullPolicy }}
+          
+          ports:
+            - name: http
+              containerPort: {{ .Values.menuService.service.targetPort }}
+              protocol: TCP
+          
+          envFrom:
+            - configMapRef:
+                name: menu-service-config
+          
+          env:
+            {{- range $key, $value := .Values.menuService.envSecrets }}
+            - name: {{ $key }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $value.name }}
+                  key: {{ $value.key }}
+            {{- end }}
+          
+          {{- if .Values.menuService.livenessProbe.enabled }}
+          livenessProbe:
+            httpGet:
+              path: {{ .Values.menuService.livenessProbe.path }}
+              port: http
+              scheme: HTTP
+            initialDelaySeconds: {{ .Values.menuService.livenessProbe.initialDelaySeconds }}
+            periodSeconds: {{ .Values.menuService.livenessProbe.periodSeconds }}
+            timeoutSeconds: 3
+            failureThreshold: 3
+            successThreshold: 1
+          {{- end }}
+          
+          {{- if .Values.menuService.readinessProbe.enabled }}
+          readinessProbe:
+            httpGet:
+              path: {{ .Values.menuService.readinessProbe.path }}
+              port: http
+              scheme: HTTP
+            initialDelaySeconds: {{ .Values.menuService.readinessProbe.initialDelaySeconds }}
+            periodSeconds: {{ .Values.menuService.readinessProbe.periodSeconds }}
+            timeoutSeconds: 3
+            failureThreshold: 2
+            successThreshold: 1
+          {{- end }}
+          
+          resources:
+            {{- toYaml .Values.menuService.resources | nindent 12 }}
+          
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+{{- end }}

@@ -1,0 +1,25 @@
+1. Get the status of the deployment:
+  kubectl --namespace {{ include "classybites.namespace" . }} get pods
+
+2. Get the IP address of the gateway service:
+  kubectl --namespace {{ include "classybites.namespace" . }} get svc gateway
+
+3. Forward the gateway port for local testing:
+  kubectl port-forward --namespace {{ include "classybites.namespace" . }} svc/gateway 8080:80
+
+4. Then access the application:
+  http://localhost:8080
+
+5. Check logs of a service:
+  kubectl logs --namespace {{ include "classybites.namespace" . }} -l app=menu-service
+
+6. Access to database:
+  kubectl exec -it --namespace {{ include "classybites.namespace" . }} postgres-0 -- psql -U {{ .Values.postgres.user }} -d {{ .Values.postgres.database }}
+
+7. To upgrade the deployment:
+  helm upgrade classybites ./classybites-chart -f values-prod.yaml --namespace {{ include "classybites.namespace" . }}
+
+8. To rollback to previous release:
+  helm rollback classybites --namespace {{ include "classybites.namespace" . }}
+
+For more help, visit: https://github.com/saiveerateja20001/dinelite

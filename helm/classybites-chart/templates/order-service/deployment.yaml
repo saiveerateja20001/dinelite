@@ -1,0 +1,126 @@
+{{- if .Values.orderService.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: order-service
+  namespace: {{ include "classybites.namespace" . }}
+  labels:
+    {{- include "classybites.labels" . | nindent 4 }}
+    app: order-service
+spec:
+  replicas: {{ .Values.orderService.replicaCount }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: order-service
+  template:
+    metadata:
+      labels:
+        app: order-service
+        {{- include "classybites.labels" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "classybites.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: app
+                      operator: In
+                      values:
+                        - order-service
+                topologyKey: kubernetes.io/hostname
+
+      initContainers:
+        - name: wait-for-db
+          image: busybox:1.35
+          command:
+            - 'sh'
+            - '-c'
+            - 'until nc -zv postgres.{{ include "classybites.namespace" . }}.svc.cluster.local 5432; do echo waiting for postgres; sleep 2; done'
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+        
+        - name: wait-for-menu-service
+          image: busybox:1.35
+          command:
+            - 'sh'
+            - '-c'
+            - 'until nc -zv menu-service.{{ include "classybites.namespace" . }}.svc.cluster.local {{ .Values.menuService.service.port }}; do echo waiting for menu-service; sleep 2; done'
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+
+      containers:
+        - name: order-service
+          image: "{{ .Values.orderService.image.repository }}:{{ .Values.orderService.image.tag }}"
+          imagePullPolicy: {{ .Values.orderService.image.pullPolicy }}
+          
+          ports:
+            - name: http
+              containerPort: {{ .Values.orderService.service.targetPort }}
+              protocol: TCP
+          
+          envFrom:
+            - configMapRef:
+                name: order-service-config
+          
+          env:
+            {{- range $key, $value := .Values.orderService.envSecrets }}
+            - name: {{ $key }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $value.name }}
+                  key: {{ $value.key }}
+            {{- end }}
+          
+          {{- if .Values.orderService.livenessProbe.enabled }}
+          livenessProbe:
+            httpGet:
+              path: {{ .Values.orderService.livenessProbe.path }}
+              port: http
+              scheme: HTTP
+            initialDelaySeconds: {{ .Values.orderService.livenessProbe.initialDelaySeconds }}
+            periodSeconds: {{ .Values.orderService.livenessProbe.periodSeconds }}
+            timeoutSeconds: 3
+            failureThreshold: 3
+            successThreshold: 1
+          {{- end }}
+          
+          {{- if .Values.orderService.readinessProbe.enabled }}
+          readinessProbe:
+            httpGet:
+              path: {{ .Values.orderService.readinessProbe.path }}
+              port: http
+              scheme: HTTP
+            initialDelaySeconds: {{ .Values.orderService.readinessProbe.initialDelaySeconds }}
+            periodSeconds: {{ .Values.orderService.readinessProbe.periodSeconds }}
+            timeoutSeconds: 3
+            failureThreshold: 2
+            successThreshold: 1
+          {{- end }}
+          
+          resources:
+            {{- toYaml .Values.orderService.resources | nindent 12 }}
+          
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+{{- end }}
